@@ -130,13 +130,14 @@ const multiplier = [
     </div>
   </section>
 
-  <!-- 3b. FUNDING TARGET — THERMOMETER -->
+  <!-- 3b. NEXT SCHOOL YEAR — COUNTER -->
   <section class="section">
     <div class="container" data-reveal>
       <ProgressThermometer
         lang="en"
         raised={FUNDING.raised}
-        goal={FUNDING.goal}
+        unit={FUNDING.unit}
+        students={FUNDING.students}
         year={FUNDING.year}
         asof={FUNDING.asof}
         sheetUrl={FUNDING.sheetUrl}

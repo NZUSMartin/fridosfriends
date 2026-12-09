@@ -58,14 +58,15 @@ const trust = [
     </div>
   </section>
 
-  <!-- (2) FUNDING THERMOMETER -->
+  <!-- (2) NEXT SCHOOL YEAR COUNTER -->
   <section class="section section--tight">
     <div class="container container-text">
       <div data-reveal>
         <ProgressThermometer
           lang="en"
           raised={FUNDING.raised}
-          goal={FUNDING.goal}
+          unit={FUNDING.unit}
+          students={FUNDING.students}
           year={FUNDING.year}
           asof={FUNDING.asof}
           sheetUrl={FUNDING.sheetUrl}

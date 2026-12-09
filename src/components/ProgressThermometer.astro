@@ -1,35 +1,49 @@
 ---
 /**
- * ProgressThermometer.astro — funding-progress bar for the year's target.
+ * ProgressThermometer.astro — "next school year" counter.
+ * Shows how much is still missing until the next full school year (one `unit`,
+ * 800 EUR) is funded, plus the number of children currently supported. No annual
+ * target and no running total: the bar restarts with every completed school year.
  * Renders build-time figures; if a published Google-Sheet CSV URL is passed via
  * `sheetUrl`, it fetches live on page load and updates WITHOUT a rebuild.
  *
- * Props: lang, raised, goal, year, asof, sheetUrl
+ * Props: lang, raised, unit, students, year (selects the sheet row), asof, sheetUrl
  */
-interface Props { lang?: 'de' | 'en'; raised?: number; goal?: number; year?: number; asof?: string; sheetUrl?: string; }
-const { lang = 'de', raised = 25450, goal = 30000, year = 2026, asof = '', sheetUrl = '' } = Astro.props;
+interface Props { lang?: 'de' | 'en'; raised?: number; unit?: number; students?: number; year?: number; asof?: string; sheetUrl?: string; }
+const { lang = 'de', raised = 0, unit = 800, students = 24, year = 2026, asof = '', sheetUrl = '' } = Astro.props;
 const isEn = lang === 'en';
-const pct = goal > 0 ? Math.round((raised / goal) * 100) : 0;
-const fill = Math.min(100, pct);
 const fmt = (n: number) => new Intl.NumberFormat(isEn ? 'en-GB' : 'de-DE').format(n);
+// Progress inside the school year currently being filled.
+const into = Math.floor((((raised % unit) + unit) % unit) + 1e-6);
+const left = unit - into;
+const pct = Math.round((into / unit) * 100);
 const t = isEn
-  ? { eyebrow: `Funding target ${year}`, goal: 'target', reached: `${pct}%`, asof: 'As of', note: 'Every gift moves the bar.' }
-  : { eyebrow: `Förderziel ${year}`, goal: 'Ziel', reached: `${pct}%`, asof: 'Stand', note: 'Jeder Beitrag bewegt den Balken.' };
+  ? { eyebrow: 'The next school year', left: `€${fmt(left)} to go`, until: 'until the next full school year', pct: `${pct}%`,
+      asof: 'As of', note: `A school year costs around €${fmt(unit)}. Every gift moves the bar.`,
+      students: 'children currently supported', aria: `The next school year: €${fmt(into)} of €${fmt(unit)}` }
+  : { eyebrow: 'Das nächste Schuljahr', left: `Noch ${fmt(left)}&nbsp;€`, until: 'bis zum nächsten vollen Schuljahr', pct: `${pct}\u00a0%`,
+      asof: 'Stand', note: `Ein Schuljahr kostet rund ${fmt(unit)}\u00a0€. Jeder Beitrag bewegt den Balken.`,
+      students: 'Kinder werden derzeit gefördert', aria: `Das nächste Schuljahr: ${fmt(into)} € von ${fmt(unit)} €` };
 ---
-<div class="thermo card" data-thermo data-sheet={sheetUrl} data-lang={lang} data-goal={goal} data-year={year}>
-  <p class="eyebrow">{t.eyebrow}</p>
-  <div class="thermo__figures">
-    <span class="thermo__raised" data-thermo-raised set:html={`${fmt(raised)}&nbsp;€`}></span>
-    <span class="thermo__goal" data-thermo-goal set:html={`/ ${fmt(goal)}&nbsp;€ ${t.goal}`}></span>
-  </div>
-  <div class="thermo__track" role="progressbar" data-thermo-track
-       aria-valuenow={raised} aria-valuemin={0} aria-valuemax={goal}
-       aria-label={`${t.eyebrow}: ${fmt(raised)} € / ${fmt(goal)} €`}>
-    <div class="thermo__fill" data-thermo-fill style={`width:${fill}%`}>
-      <span class="thermo__pct" data-thermo-pct>{t.reached}</span>
+<div class="thermo card" data-thermo data-sheet={sheetUrl} data-lang={lang} data-unit={unit} data-year={year}>
+  <div class="thermo__main">
+    <p class="eyebrow">{t.eyebrow}</p>
+    <p class="thermo__figures">
+      <span class="thermo__raised" data-thermo-left set:html={t.left}></span>
+      <span class="thermo__goal">{t.until}</span>
+    </p>
+    <div class="thermo__track" role="progressbar" data-thermo-track
+         aria-valuenow={into} aria-valuemin={0} aria-valuemax={unit} aria-label={t.aria}>
+      <div class="thermo__fill" data-thermo-fill style={`width:${pct}%`}>
+        <span class="thermo__pct" data-thermo-pct>{t.pct}</span>
+      </div>
     </div>
+    <p class="caption thermo__note"><span data-thermo-asof>{asof ? `${t.asof}: ${asof} · ` : ''}</span>{t.note}</p>
   </div>
-  <p class="caption thermo__note"><span data-thermo-asof>{asof ? `${t.asof}: ${asof} · ` : ''}</span>{t.note}</p>
+  <p class="thermo__side">
+    <span class="thermo__count" data-thermo-students>{students}</span>
+    <span class="thermo__count-label">{t.students}</span>
+  </p>
 </div>
 
 <script>
@@ -65,23 +79,29 @@ const t = isEn
       if (!res.ok) return;
       const txt = await res.text();
       const rows = txt.trim().split(/\r?\n/).map(splitCsv);
-      // Prefer the row whose year matches this thermometer; else the first row with a numeric amount.
+      // Prefer the row whose year matches this counter; else the first row with a numeric amount.
       let row = wantYear ? rows.find((c) => c[2] === wantYear && isFinite(num(c[0]))) : undefined;
       if (!row) row = rows.find((c) => c[0] !== '' && !/[a-zA-Z]/.test(c[0]) && isFinite(num(c[0])));
       if (!row) return;
       const raised = num(row[0]);
-      const goal = num(row[1]) || parseFloat(el.getAttribute('data-goal') || '0');
-      if (!isFinite(raised) || !isFinite(goal) || goal <= 0) return;
+      const unit = parseFloat(el.getAttribute('data-unit') || '800');
+      if (!isFinite(raised) || raised < 0 || !(unit > 0)) return;
       const fmt = new Intl.NumberFormat(en ? 'en-GB' : 'de-DE');
-      const pct = Math.round((raised / goal) * 100);
-      const fill = Math.min(100, pct);
-      (el.querySelector('[data-thermo-raised]') as HTMLElement).innerHTML = fmt.format(raised) + '&nbsp;€';
-      (el.querySelector('[data-thermo-goal]') as HTMLElement).innerHTML = '/ ' + fmt.format(goal) + '&nbsp;€ ' + (en ? 'target' : 'Ziel');
-      (el.querySelector('[data-thermo-fill]') as HTMLElement).style.width = fill + '%';
-      (el.querySelector('[data-thermo-pct]') as HTMLElement).textContent = pct + '%';
+      const into = Math.floor((raised % unit) + 1e-6);
+      const left = unit - into;
+      const pct = Math.round((into / unit) * 100);
+      (el.querySelector('[data-thermo-left]') as HTMLElement).innerHTML = en ? '€' + fmt.format(left) + ' to go' : 'Noch ' + fmt.format(left) + '&nbsp;€';
+      (el.querySelector('[data-thermo-fill]') as HTMLElement).style.width = pct + '%';
+      (el.querySelector('[data-thermo-pct]') as HTMLElement).textContent = en ? pct + '%' : pct + '\u00a0%';
       const tr = el.querySelector('[data-thermo-track]') as HTMLElement;
-      tr.setAttribute('aria-valuenow', String(raised));
-      tr.setAttribute('aria-valuemax', String(goal));
+      tr.setAttribute('aria-valuenow', String(into));
+      tr.setAttribute('aria-label', en
+        ? 'The next school year: €' + fmt.format(into) + ' of €' + fmt.format(unit)
+        : 'Das nächste Schuljahr: ' + fmt.format(into) + ' € von ' + fmt.format(unit) + ' €');
+      // Column 5 ("Stipendien") = children currently supported.
+      const kids = Math.round(num(row[4]));
+      const kidsEl = el.querySelector('[data-thermo-students]') as HTMLElement | null;
+      if (kidsEl && isFinite(kids) && kids > 0) kidsEl.textContent = String(kids);
       const asof = row[3];
       const asofEl = el.querySelector('[data-thermo-asof]') as HTMLElement | null;
       if (asofEl && asof) asofEl.textContent = (en ? 'As of' : 'Stand') + ': ' + asof + ' · ';

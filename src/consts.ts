@@ -2,16 +2,20 @@
  * Central, board-editable configuration.
  * Edit these values (and re-deploy) to update the site — or, for the funding
  * figure, set FUNDING.sheetUrl to a published Google-Sheet CSV link and the
- * thermometer updates live on every visit with NO rebuild needed.
+ * counter updates live on every visit with NO rebuild needed.
+ *
+ * The counter shows how much is missing until the next full school year (`unit`)
+ * and how many children are currently supported — no annual target, no total.
  */
 export const FUNDING = {
-  raised: 2285,         // EUR raised in the current year (fallback if no live sheet)
-  goal: 30000,          // EUR target for the year
-  year: 2026,
-  asof: 'Juli 2026',    // "as of" stamp (fallback; the live sheet's "Stand" column overrides it)
+  raised: 34209,        // EUR raised in the current year (fallback if no live sheet)
+  unit: 800,            // EUR for one full school year — the counter's proximate goal
+  students: 24,         // children currently supported (fallback; live: sheet column "Stipendien")
+  year: 2026,           // selects the sheet row
+  asof: '05.12.2026',   // "as of" stamp (fallback; the live sheet's "Stand" column overrides it)
   // Published Google-Sheet CSV link (File → Share → Publish to web → CSV).
-  // Columns: "Bisher gesammelt", "Ziel", "Jahr", "Stand", …  — one row per year; a header row is fine.
-  // German number format ("2.285,06") is fine. The row whose "Jahr" equals `year` above drives the bar.
+  // Columns: "Bisher gesammelt", "Ziel", "Jahr", "Stand", "Stipendien", …  — one row per year; a header row is fine.
+  // German number format ("2.285,06") is fine. The row whose "Jahr" equals `year` above drives the counter.
   // Leave '' to use the fixed numbers above.
   sheetUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRkXKBVSF_b8GISfrET7J01Ym7i6kJfBZ5tLXfBLxI-r6RtFb1kau-XTmwH0hyoEpZ7AzwV1zZP82CH/pub?output=csv',
 };
