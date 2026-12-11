@@ -3,8 +3,8 @@ import Layout from '../layouts/Layout.astro';
 import Eyebrow from '../components/Eyebrow.astro';
 import MembershipForm from '../components/MembershipForm.astro';
 import NewsletterSignup from '../components/NewsletterSignup.astro';
-import ProgressThermometer from '../components/ProgressThermometer.astro';
-import { FUNDING, BETTERPLACE, BETTERPLACE_SHORT, PAYPAL_DONATE, PAYPAL_SUBSCRIBE } from '../consts';
+import GiveFlow from '../components/GiveFlow.astro';
+import { BETTERPLACE, BETTERPLACE_SHORT, PAYPAL_DONATE, PAYPAL_SUBSCRIBE } from '../consts';
 
 const IBAN = 'DE44 6805 2230 0000 2055 26';
 
@@ -58,22 +58,6 @@ const trust = [
     </div>
   </section>
 
-  <!-- (2) NEXT SCHOOL YEAR COUNTER -->
-  <section class="section section--tight">
-    <div class="container container-text">
-      <div data-reveal>
-        <ProgressThermometer
-          lang="de"
-          raised={FUNDING.raised}
-          unit={FUNDING.unit}
-          students={FUNDING.students}
-          year={FUNDING.year}
-          asof={FUNDING.asof}
-          sheetUrl={FUNDING.sheetUrl}
-        />
-      </div>
-    </div>
-  </section>
 
   <!-- (3) SPENDEN — einmalig (FIRST) -->
   <section class="section" id="spenden">
@@ -87,33 +71,34 @@ const trust = [
         </p>
       </div>
 
-      <div class="give-grid" data-reveal-group>
+      <GiveFlow lang="de">
+      <div class="give-grid">
         <!-- One-time payment options -->
-        <article class="card" data-reveal>
+        <article class="card">
           <Eyebrow text="Online spenden" />
           <p style="color:var(--stone);margin:var(--sp-3) 0 var(--sp-5)">
             Schnell und sicher per PayPal oder betterplace.org. Jeder Betrag kommt unmittelbar an.
           </p>
           <div class="pay-row">
-            <a class="btn btn--primary" href={PAYPAL_DONATE} rel="noopener" target="_blank">
+            <a class="btn btn--primary" href={PAYPAL_DONATE} rel="noopener" target="_blank" data-give-pay="paypal">
               Mit PayPal spenden
             </a>
-            <a class="pay-badge" href={PAYPAL_DONATE} rel="noopener" target="_blank" aria-label="PayPal">
+            <a class="pay-badge" href={PAYPAL_DONATE} rel="noopener" target="_blank" data-give-pay="paypal" aria-label="PayPal">
               <img src="/images/paypal-logo.png" alt="PayPal" width="136" height="34" loading="lazy" />
             </a>
           </div>
           <div class="pay-row" style="margin-top:var(--sp-5)">
-            <a class="btn btn--secondary" href={BETTERPLACE} rel="noopener" target="_blank">
+            <a class="btn btn--secondary" href={BETTERPLACE} rel="noopener" target="_blank" data-give-pay="betterplace">
               Mit betterplace spenden
             </a>
-            <a class="pay-badge" href={BETTERPLACE_SHORT} rel="noopener" target="_blank" aria-label="betterplace.org">
+            <a class="pay-badge" href={BETTERPLACE_SHORT} rel="noopener" target="_blank" data-give-pay="betterplace" aria-label="betterplace.org">
               <img src="/images/betterplace-logo.png" alt="betterplace.org" width="128" height="19" loading="lazy" />
             </a>
           </div>
         </article>
 
         <!-- Direct bank transfer -->
-        <article class="card" data-reveal>
+        <article class="card">
           <Eyebrow text="Direkte Überweisung" />
           <p style="color:var(--stone);margin:var(--sp-3) 0 var(--sp-4)">
             Sie können auch direkt auf unser Vereinskonto überweisen:
@@ -123,7 +108,7 @@ const trust = [
               <dt>Empfänger</dt>
               <dd>Frido’s Friends e.V.</dd>
               <dt>IBAN</dt>
-              <dd>{IBAN}</dd>
+              <dd>{IBAN} <button type="button" class="copy-btn" data-copy="DE44680522300000205526" aria-label="IBAN kopieren">kopieren</button></dd>
               <dt>BIC</dt>
               <dd>SOLADES1STB</dd>
               <dt>Bank</dt>
@@ -136,8 +121,9 @@ const trust = [
                 src="/images/sepa-qr.png"
                 alt="SEPA-QR-Code für eine Spende an Frido's Friends e.V."
                 width="180" height="180"
-                loading="lazy" decoding="async"
+                loading="lazy" decoding="async" data-give-qr
               />
+              <p class="qr-amount" data-give-qr-note hidden></p>
               <p class="qr-note">
                 Bitte E-Mail-Adresse nicht vergessen, wir würden Ihnen sehr gerne eine
                 Spendenquittung zukommen lassen.
@@ -150,6 +136,7 @@ const trust = [
           </p>
         </article>
       </div>
+      </GiveFlow>
     </div>
   </section>
 

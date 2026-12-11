@@ -9,7 +9,7 @@
 //      NEWSLETTER_NOTIFY (default vorstand@fridosfriends.de), NEWSLETTER_SECRET. MAIL_DRYRUN=1 → nothing is sent (tests).
 // The confirmation mail leaves via the background function `mail-background` (the mail server needs up to ~20 s to
 // accept it); the notification to the Vorstand stays synchronous, so the person only sees "confirmed" once it is out.
-import { makeTransport, smtpConfigured, sendInBackground, signText, sigOk, b64u, siteOrigin as origin } from '../lib/mail.mjs';
+import { makeTransport, smtpConfigured, sendInBackground, sigOk, newsletterToken, siteOrigin as origin } from '../lib/mail.mjs';
 
 const NOTIFY_DEFAULT = 'vorstand@fridosfriends.de';
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;        // a confirmation link is valid for 30 days
@@ -24,7 +24,7 @@ function limited(ip) {
   const now = Date.now(); const arr = (hits.get(ip) || []).filter((t) => now - t < RATE.windowMs);
   arr.push(now); hits.set(ip, arr); return arr.length > RATE.max;
 }
-function makeToken(data, env) { const p = b64u(JSON.stringify(data)); return p + '.' + signText(p, env); }
+const makeToken = newsletterToken;
 function readToken(token, env) {
   const [p, s] = String(token || '').split('.');
   if (!p || !s) return null;

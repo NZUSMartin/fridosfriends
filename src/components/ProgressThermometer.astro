@@ -7,10 +7,15 @@
  * Renders build-time figures; if a published Google-Sheet CSV URL is passed via
  * `sheetUrl`, it fetches live on page load and updates WITHOUT a rebuild.
  *
- * Props: lang, raised, unit, students, year (selects the sheet row), asof, sheetUrl
+ * A donor who has just given (GiveFlow) sees their own gift included, in their
+ * browser only, with a line saying the official counter follows after review.
+ *
+ * Props: lang, raised, unit, students, year (selects the sheet row), asof, sheetUrl,
+ *        bare (no card frame — when it sits inside another card),
+ *        managed (GiveFlow paints it; the component's own script leaves it alone)
  */
-interface Props { lang?: 'de' | 'en'; raised?: number; unit?: number; students?: number; year?: number; asof?: string; sheetUrl?: string; }
-const { lang = 'de', raised = 0, unit = 800, students = 24, year = 2026, asof = '', sheetUrl = '' } = Astro.props;
+interface Props { lang?: 'de' | 'en'; raised?: number; unit?: number; students?: number; year?: number; asof?: string; sheetUrl?: string; bare?: boolean; managed?: boolean; }
+const { lang = 'de', raised = 0, unit = 800, students = 24, year = 2026, asof = '', sheetUrl = '', bare = false, managed = false } = Astro.props;
 const isEn = lang === 'en';
 const fmt = (n: number) => new Intl.NumberFormat(isEn ? 'en-GB' : 'de-DE').format(n);
 // Progress inside the school year currently being filled.
@@ -21,11 +26,13 @@ const t = isEn
   ? { eyebrow: 'The next school year', left: `€${fmt(left)} to go`, until: 'until the next full school year', pct: `${pct}%`,
       asof: 'As of', note: `A school year costs around €${fmt(unit)}. Every gift moves the bar.`,
       students: 'children currently supported', aria: `The next school year: €${fmt(into)} of €${fmt(unit)}` }
-  : { eyebrow: 'Das nächste Schuljahr', left: `Noch ${fmt(left)}&nbsp;€`, until: 'bis zum nächsten vollen Schuljahr', pct: `${pct}\u00a0%`,
-      asof: 'Stand', note: `Ein Schuljahr kostet rund ${fmt(unit)}\u00a0€. Jeder Beitrag bewegt den Balken.`,
+  : { eyebrow: 'Das nächste Schuljahr', left: `Noch ${fmt(left)}&nbsp;€`, until: 'bis zum nächsten vollen Schuljahr', pct: `${pct} %`,
+      asof: 'Stand', note: `Ein Schuljahr kostet rund ${fmt(unit)} €. Jeder Beitrag bewegt den Balken.`,
       students: 'Kinder werden derzeit gefördert', aria: `Das nächste Schuljahr: ${fmt(into)} € von ${fmt(unit)} €` };
 ---
-<div class="thermo card" data-thermo data-sheet={sheetUrl} data-lang={lang} data-unit={unit} data-year={year}>
+<div class:list={['thermo', bare ? 'thermo--bare' : 'card']} data-thermo data-thermo-managed={managed ? '' : undefined}
+     data-sheet={sheetUrl} data-lang={lang} data-unit={unit} data-year={year}
+     data-raised={raised} data-students={students} data-asof={asof}>
   <div class="thermo__main">
     <p class="eyebrow">{t.eyebrow}</p>
     <p class="thermo__figures">
@@ -37,8 +44,10 @@ const t = isEn
       <div class="thermo__fill" data-thermo-fill style={`width:${pct}%`}>
         <span class="thermo__pct" data-thermo-pct>{t.pct}</span>
       </div>
+      <div class="thermo__preview" data-thermo-preview hidden></div>
     </div>
     <p class="caption thermo__note"><span data-thermo-asof>{asof ? `${t.asof}: ${asof} · ` : ''}</span>{t.note}</p>
+    <p class="caption thermo__own" data-thermo-own hidden></p>
   </div>
   <p class="thermo__side">
     <span class="thermo__count" data-thermo-students>{students}</span>
@@ -47,64 +56,14 @@ const t = isEn
 </div>
 
 <script>
-  document.querySelectorAll('[data-thermo]').forEach(async (el) => {
-    const url = el.getAttribute('data-sheet');
-    if (!url) return;
-    const en = el.getAttribute('data-lang') === 'en';
-    const wantYear = el.getAttribute('data-year');
+  import { loadFunding, builtFunding, paintThermo, readGift, giftCounts } from '../scripts/counter';
 
-    // Split one CSV line, respecting double-quoted fields (values may contain commas).
-    const splitCsv = (line: string): string[] => {
-      const out: string[] = []; let cur = '', q = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
-        else if (ch === ',' && !q) { out.push(cur); cur = ''; }
-        else cur += ch;
-      }
-      out.push(cur);
-      return out.map((c) => c.trim());
-    };
-    // German-formatted number -> Number:  "35.401,26" -> 35401.26 ,  "30.000" -> 30000
-    const num = (s: string): number => {
-      if (s == null) return NaN;
-      let t = String(s).replace(/[^\d.,-]/g, '');
-      if (t.indexOf(',') > -1) t = t.replace(/\./g, '').replace(',', '.');
-      else t = t.replace(/\.(?=\d{3}(?:\D|$))/g, '');
-      return parseFloat(t);
-    };
-
-    try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) return;
-      const txt = await res.text();
-      const rows = txt.trim().split(/\r?\n/).map(splitCsv);
-      // Prefer the row whose year matches this counter; else the first row with a numeric amount.
-      let row = wantYear ? rows.find((c) => c[2] === wantYear && isFinite(num(c[0]))) : undefined;
-      if (!row) row = rows.find((c) => c[0] !== '' && !/[a-zA-Z]/.test(c[0]) && isFinite(num(c[0])));
-      if (!row) return;
-      const raised = num(row[0]);
-      const unit = parseFloat(el.getAttribute('data-unit') || '800');
-      if (!isFinite(raised) || raised < 0 || !(unit > 0)) return;
-      const fmt = new Intl.NumberFormat(en ? 'en-GB' : 'de-DE');
-      const into = Math.floor((raised % unit) + 1e-6);
-      const left = unit - into;
-      const pct = Math.round((into / unit) * 100);
-      (el.querySelector('[data-thermo-left]') as HTMLElement).innerHTML = en ? '€' + fmt.format(left) + ' to go' : 'Noch ' + fmt.format(left) + '&nbsp;€';
-      (el.querySelector('[data-thermo-fill]') as HTMLElement).style.width = pct + '%';
-      (el.querySelector('[data-thermo-pct]') as HTMLElement).textContent = en ? pct + '%' : pct + '\u00a0%';
-      const tr = el.querySelector('[data-thermo-track]') as HTMLElement;
-      tr.setAttribute('aria-valuenow', String(into));
-      tr.setAttribute('aria-label', en
-        ? 'The next school year: €' + fmt.format(into) + ' of €' + fmt.format(unit)
-        : 'Das nächste Schuljahr: ' + fmt.format(into) + ' € von ' + fmt.format(unit) + ' €');
-      // Column 5 ("Stipendien") = children currently supported.
-      const kids = Math.round(num(row[4]));
-      const kidsEl = el.querySelector('[data-thermo-students]') as HTMLElement | null;
-      if (kidsEl && isFinite(kids) && kids > 0) kidsEl.textContent = String(kids);
-      const asof = row[3];
-      const asofEl = el.querySelector('[data-thermo-asof]') as HTMLElement | null;
-      if (asofEl && asof) asofEl.textContent = (en ? 'As of' : 'Stand') + ': ' + asof + ' · ';
-    } catch (e) { /* keep build-time figures on any error */ }
+  document.querySelectorAll('[data-thermo]').forEach(async (node) => {
+    const el = node as HTMLElement;
+    if (el.hasAttribute('data-thermo-managed')) return; // the donation flow paints this one
+    const live = await loadFunding(el.getAttribute('data-sheet') || '', el.getAttribute('data-year') || '');
+    const f = live || builtFunding(el); // keep the build-time figures on any error
+    const g = readGift();
+    paintThermo(el, f, { gift: giftCounts(g, f.asof) ? g!.amount : 0 });
   });
 </script>

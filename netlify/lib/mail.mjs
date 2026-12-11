@@ -61,6 +61,14 @@ export function siteOrigin(event) {
   return 'https://www.fridosfriends.de';
 }
 
+// Signed newsletter confirmation link (double opt-in): the token carries address + time, nothing is stored.
+// Shared by `newsletter` (sign-up fields) and `spende-dank` (newsletter tick after a donation).
+export function newsletterToken(data, env) { const p = b64u(JSON.stringify(data)); return p + '.' + signText(p, env); }
+export function newsletterLink(event, addr, lang, source, env) {
+  const token = newsletterToken({ e: addr, l: lang, s: source, t: Date.now() }, env);
+  return `${siteOrigin(event)}${lang === 'en' ? '/en/newsletter/' : '/newsletter/'}?t=${token}`;
+}
+
 // ---- PDF parking: the PDF waits in a blob store only until the background function has sent it
 const PDF_STORE = 'geschenk-mail';
 const PDF_MAX_AGE_MS = 60 * 60 * 1000;

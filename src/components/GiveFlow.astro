@@ -1,0 +1,473 @@
+---
+/**
+ * GiveFlow.astro — the one-off donation flow on /mitmachen and /en/donate.
+ *
+ *   1. counter + optional amount   (chips; the chosen amount shows as a pale segment on the bar)
+ *   2. the ways to give            (the page's own cards, passed as the default slot — they work
+ *                                   without an amount exactly as before; with one, PayPal and the
+ *                                   transfer QR code carry it)
+ *   3. "Ist Ihre Spende abgeschlossen?"  — one tick
+ *   4. thank-you                   (only now the bar moves, for this donor only — see scripts/counter.ts)
+ *      + optional Spendenbescheinigung / newsletter (Netlify Function `spende-dank`)
+ *
+ * Nothing here is a gate: every step can be skipped, and no amount is preselected.
+ * The site never learns that money arrived — all wording thanks for the gift, none confirms receipt.
+ *
+ * Hooks expected inside the slot:  a[data-give-pay="paypal"|"betterplace"],  img[data-give-qr],
+ *                                  [data-give-qr-note],  button[data-copy="…"]
+ * Props: lang
+ */
+import ProgressThermometer from './ProgressThermometer.astro';
+import { FUNDING, CREDIT_AI_DE, CREDIT_AI_EN } from '../consts';
+interface Props { lang?: 'de' | 'en'; }
+const { lang = 'de' } = Astro.props;
+const isEn = lang === 'en';
+
+// Transfer details for the QR code (EPC / GiroCode). Same account as shown on the page.
+const BANK = { name: "Frido's Friends e.V.", iban: 'DE44680522300000205526', bic: 'SOLADES1STB', purpose: 'Spende Schulstipendien' };
+
+const t = isEn
+  ? {
+      pickH: 'Every amount is welcome.',
+      pickLead: 'If you like, choose an amount and see what it does.',
+      amount: 'Amount',
+      afterEyebrow: 'After your donation',
+      confirmQ: 'Is your donation complete?',
+      confirmTick: 'Yes, my donation is on its way.',
+      confirmNote: 'We will then show you what it does.',
+      thanksEyebrow: 'Thank you',
+      thanksPlain: 'Thank you for your donation.',
+      girls: 'The girls in Adjumani can count on their school year — thanks to you, too.',
+      photoAlt: 'A group of seven schoolgirls in red-and-white uniforms stand together confidently',
+      askAmount: 'Would you like to see what your donation does? Choose the amount you gave.',
+      extraQ: 'Would you like a donation receipt or our newsletter?',
+      wantReceipt: 'Yes, please send me a donation receipt.',
+      receiptHint: 'Up to €300 the tax office accepts your bank statement as proof.',
+      bpHint: 'For donations via betterplace.org, betterplace issues the receipt automatically.',
+      wantNews: 'Yes, I would like to receive the Frido’s Friends newsletter and hear how the girls we support are doing. I can unsubscribe at any time.',
+      name: 'Name', email: 'Email', emailPh: 'name@example.com',
+      addr: 'Postal address', addrPh: 'Street, ZIP city',
+      addrHint: 'For a formal donation receipt, please include your postal address.',
+      amountField: 'Amount donated (€)', wayField: 'Donated by', wayBank: 'Bank transfer', wayPaypal: 'PayPal',
+      newsHint: 'We will send you an e-mail with a link to confirm your sign-up.', privacy: 'Privacy', privacyHref: '/en/privacy',
+      send: 'Send',
+      back: 'Back to the ways to give', undo: 'Not donated yet? Take this back',
+    }
+  : {
+      pickH: 'Jeder Betrag ist willkommen.',
+      pickLead: 'Wenn Sie mögen, wählen Sie einen Betrag und sehen Sie, was er bewirkt.',
+      amount: 'Betrag',
+      afterEyebrow: 'Nach Ihrer Spende',
+      confirmQ: 'Ist Ihre Spende abgeschlossen?',
+      confirmTick: 'Ja, meine Spende ist unterwegs.',
+      confirmNote: 'Dann zeigen wir Ihnen, was sie bewirkt.',
+      thanksEyebrow: 'Danke',
+      thanksPlain: 'Vielen Dank für Ihre Spende.',
+      girls: 'Die Schülerinnen in Adjumani können sich auf ihr Schuljahr verlassen — auch dank Ihnen.',
+      photoAlt: 'Eine Gruppe von sieben Schülerinnen in rot-weißen Uniformen steht selbstbewusst zusammen',
+      askAmount: 'Möchten Sie sehen, was Ihre Spende bewirkt? Wählen Sie den Betrag, den Sie gespendet haben.',
+      extraQ: 'Möchten Sie eine Spendenbescheinigung oder unseren Newsletter?',
+      wantReceipt: 'Ja, bitte senden Sie mir eine Spendenbescheinigung.',
+      receiptHint: 'Bis 300 € genügt dem Finanzamt der Kontoauszug.',
+      bpHint: 'Bei Spenden über betterplace.org stellt betterplace die Bescheinigung automatisch aus.',
+      wantNews: 'Ja, ich möchte den Newsletter von Frido’s Friends erhalten und erfahren, wie es den geförderten Mädchen geht. Abmeldung jederzeit möglich.',
+      name: 'Name', email: 'E-Mail', emailPh: 'name@beispiel.de',
+      addr: 'Postanschrift', addrPh: 'Straße, PLZ Ort',
+      addrHint: 'Für eine förmliche Zuwendungsbestätigung geben Sie bitte Ihre Postanschrift an.',
+      amountField: 'Gespendeter Betrag (€)', wayField: 'Gespendet per', wayBank: 'Überweisung', wayPaypal: 'PayPal',
+      newsHint: 'Sie erhalten eine E-Mail mit einem Link, über den Sie Ihre Anmeldung bestätigen.', privacy: 'Datenschutz', privacyHref: '/datenschutz',
+      send: 'Absenden',
+      back: 'Zurück zu den Spendenwegen', undo: 'Doch noch nicht gespendet? Angabe zurücknehmen',
+    };
+
+// strings the script fills in
+const js = isEn
+  ? {
+      chipYear: 'a full school year', chipClose: 'completes the next school year', other: 'Other amount', customLabel: 'Your amount in €',
+      qrWith: 'QR code with {a} filled in', copied: 'copied', chosen: 'Your chosen amount: {a}.',
+      thanksWith: 'Thank you for your gift of {a}.',
+      sending: 'Sending …', sent: 'Thank you — we have sent you an e-mail.', sentNews: ' Please confirm your newsletter sign-up with the link in it.',
+      badMail: 'Please enter a valid e-mail address.', needName: 'Please enter your name for the receipt.', needOne: 'Please tick at least one of the two options.',
+      rate: 'Too many attempts — please try again later.', fail: 'Sorry, that did not work. Please write to us at vorstand@fridosfriends.de.',
+    }
+  : {
+      chipYear: 'ein ganzes Schuljahr', chipClose: 'vollendet das nächste Schuljahr', other: 'Anderer Betrag', customLabel: 'Ihr Betrag in €',
+      qrWith: 'QR-Code mit {a} vorausgefüllt', copied: 'kopiert', chosen: 'Ihr gewählter Betrag: {a}.',
+      thanksWith: 'Vielen Dank für Ihre Spende von {a}.',
+      sending: 'Wird gesendet …', sent: 'Vielen Dank — wir haben Ihnen eine E-Mail geschickt.', sentNews: ' Bitte bestätigen Sie Ihre Newsletter-Anmeldung über den Link darin.',
+      badMail: 'Bitte eine gültige E-Mail-Adresse eingeben.', needName: 'Bitte geben Sie für die Bescheinigung Ihren Namen an.', needOne: 'Bitte wählen Sie mindestens eine der beiden Möglichkeiten.',
+      rate: 'Zu viele Versuche – bitte versuchen Sie es später noch einmal.', fail: 'Das hat leider nicht funktioniert. Bitte schreiben Sie uns an vorstand@fridosfriends.de.',
+    };
+---
+<div class="give" data-give data-give-state="choose" data-lang={lang} data-unit={FUNDING.unit}
+     data-bank={JSON.stringify(BANK)} data-t={JSON.stringify(js)}>
+
+  <!-- 1 · counter + optional amount -->
+  <div class="card give-top">
+    <div data-give-thermo-home>
+      <ProgressThermometer
+        lang={lang} bare managed
+        raised={FUNDING.raised} unit={FUNDING.unit} students={FUNDING.students}
+        year={FUNDING.year} asof={FUNDING.asof} sheetUrl={FUNDING.sheetUrl}
+      />
+    </div>
+    <div class="give-pick">
+      <p class="give-pick__lead"><strong>{t.pickH}</strong> {t.pickLead}</p>
+      <div class="give-chips" data-give-chips role="group" aria-label={t.amount}></div>
+      <p class="give-effect" data-give-effect aria-live="polite"></p>
+    </div>
+  </div>
+
+  <!-- 2 · the ways to give (page markup) -->
+  <div class="give-ways"><slot /></div>
+
+  <!-- 3 · one tick -->
+  <div class="card give-confirm" data-give-confirm>
+    <p class="eyebrow">{t.afterEyebrow}</p>
+    <p class="give-confirm__q">{t.confirmQ} <span class="give-confirm__amount" data-give-confirm-amount></span></p>
+    <label class="field-check give-confirm__tick"><input type="checkbox" data-give-done /><span>{t.confirmTick}</span></label>
+    <p class="caption give-confirm__note">{t.confirmNote}</p>
+  </div>
+
+  <!-- 4 · thank-you -->
+  <div class="card give-thanks" data-give-thanks hidden tabindex="-1">
+    <figure class="figure give-thanks__photo">
+      <img src="/images/girls-group-smiling.jpg" alt={t.photoAlt} width="1152" height="864" loading="lazy" decoding="async" />
+      <figcaption>{isEn ? CREDIT_AI_EN : CREDIT_AI_DE}</figcaption>
+    </figure>
+    <div class="give-thanks__body">
+      <p class="eyebrow">{t.thanksEyebrow}</p>
+      <h3 class="give-thanks__title" data-give-th-title>{t.thanksPlain}</h3>
+      <p class="give-thanks__effect" data-give-th-effect hidden></p>
+      <p class="give-thanks__done" data-give-th-done hidden></p>
+      <p class="give-thanks__girls">{t.girls}</p>
+
+      <div class="give-thanks__ask" data-give-th-ask hidden>
+        <p>{t.askAmount}</p>
+        <div class="give-chips" data-give-chips role="group" aria-label={t.amount}></div>
+      </div>
+
+      <div class="give-thanks__bar" data-give-thermo-slot></div>
+    </div>
+
+    <!-- on phones the photo sits between the bar and this part, so the moving bar is on the first screen -->
+    <div class="give-thanks__more">
+      <form class="give-extra" data-give-extra novalidate>
+        <p class="give-extra__q">{t.extraQ}</p>
+        <div data-give-receipt-row>
+          <label class="field-check"><input type="checkbox" data-give-want-receipt /><span>{t.wantReceipt}</span></label>
+          <small class="field-note give-extra__sub">{t.receiptHint}</small>
+        </div>
+        <small class="field-note" data-give-bp-hint hidden>{t.bpHint}</small>
+        <label class="field-check" style="margin-top:var(--sp-3)"><input type="checkbox" data-give-want-news /><span>{t.wantNews}</span></label>
+
+        <div class="give-extra__fields" data-give-fields hidden>
+          <label class="field" data-give-r><span>{t.name}</span><input type="text" data-give-name autocomplete="name" maxlength="120" /></label>
+          <label class="field"><span>{t.email}</span><input type="email" data-give-email placeholder={t.emailPh} autocomplete="email" inputmode="email" maxlength="120" /></label>
+          <label class="field" data-give-r><span>{t.addr}</span><textarea data-give-addr rows="2" placeholder={t.addrPh} autocomplete="street-address" maxlength="300"></textarea>
+            <small class="field-note">{t.addrHint}</small></label>
+          <div class="give-extra__pair" data-give-r>
+            <label class="field"><span>{t.amountField}</span><input type="number" data-give-amt inputmode="numeric" min="1" max="100000" step="1" /></label>
+            <label class="field"><span>{t.wayField}</span>
+              <select data-give-way><option value="ueberweisung">{t.wayBank}</option><option value="paypal">{t.wayPaypal}</option></select>
+            </label>
+          </div>
+          <small class="field-note" data-give-n>{t.newsHint} <a href={t.privacyHref} target="_blank" rel="noopener">{t.privacy}</a></small>
+          <input type="text" name="website" data-give-hp tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" />
+          <button type="submit" class="btn btn--secondary give-extra__send" data-give-send>{t.send}</button>
+        </div>
+        <p class="give-extra__status" data-give-status aria-live="polite"></p>
+      </form>
+
+      <p class="give-thanks__links">
+        <button type="button" class="give-link" data-give-back>{t.back}</button>
+        <button type="button" class="give-link give-link--quiet" data-give-undo>{t.undo}</button>
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { loadFunding, builtFunding, paintThermo, calc, readGift, addGift, clearGift, giftCounts, euro, type Funding } from '../scripts/counter';
+
+  // "Mit 200 € tragen Sie drei Monate eines Schuljahres für ein Kind." — plain shares of the school year
+  // (weeks below one month). No invented items: concrete examples follow once the Verein supplies them.
+  const W_DE = ['', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf'];
+  const W_EN = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'];
+  function effect(a: number, unit: number, en: boolean): string {
+    const week = unit / 52, month = unit / 12, e = euro(a, en);
+    if (a < week) return en ? 'Every amount brings the next school year closer.' : 'Jeder Betrag bringt das nächste Schuljahr näher.';
+    if (a < month) {
+      const w = Math.floor(a / week + 1e-9), over = a - w * week > 1;
+      return en
+        ? `${e} covers ${over ? 'just over ' : ''}${w === 1 ? 'one week' : W_EN[w] + ' weeks'} of a child’s school year.`
+        : `Mit ${e} tragen Sie ${over ? 'gut ' : ''}${w === 1 ? 'eine Woche' : W_DE[w] + ' Wochen'} eines Schuljahres für ein Kind.`;
+    }
+    if (a < unit) {
+      const m = Math.floor(a / month + 1e-9), over = a - m * month > 1;
+      if (m === 6 && !over) return en ? `${e} covers half a school year for one child.` : `Mit ${e} tragen Sie ein halbes Schuljahr für ein Kind.`;
+      return en
+        ? `${e} covers ${over ? 'just over ' : ''}${m === 1 ? 'one month' : W_EN[m] + ' months'} of a child’s school year.`
+        : `Mit ${e} tragen Sie ${over ? 'gut ' : ''}${m === 1 ? 'einen Monat' : W_DE[m] + ' Monate'} eines Schuljahres für ein Kind.`;
+    }
+    const y = Math.floor(a / unit + 1e-9), over = a - y * unit > 1;
+    if (y === 1 && !over) return en ? `${e} covers a full school year for one child.` : `Mit ${e} tragen Sie ein ganzes Schuljahr für ein Kind.`;
+    const yDe = y === 1 ? 'ein ganzes Schuljahr' : `${W_DE[y] || y} ganze Schuljahre`;
+    const yEn = y === 1 ? 'one full school year' : `${W_EN[y] || y} full school years`;
+    return en ? `${e} covers ${over ? 'more than ' : ''}${yEn}.` : `Mit ${e} tragen Sie ${over ? 'mehr als ' : ''}${yDe}.`;
+  }
+
+  document.querySelectorAll('[data-give]').forEach((node) => {
+    const root = node as HTMLElement;
+    const en = root.dataset.lang === 'en';
+    const unit = parseFloat(root.dataset.unit || '800') || 800;
+    const T: Record<string, string> = JSON.parse(root.dataset.t || '{}');
+    const BANK: Record<string, string> = JSON.parse(root.dataset.bank || '{}');
+    const $ = (s: string) => root.querySelector(s) as HTMLElement | null;
+    const thermo = $('[data-thermo]')!;
+    const home = $('[data-give-thermo-home]')!, slot = $('[data-give-thermo-slot]')!;
+    const thanks = $('[data-give-thanks]')!, confirm = $('[data-give-confirm]')!;
+    const done = $('[data-give-done]') as HTMLInputElement;
+
+    let f: Funding = builtFunding(thermo);
+    let amount = 0;      // chosen, not (yet) given
+    let custom = false;  // the "other amount" field is in use
+    let way = '';        // last way opened: paypal | betterplace
+    let given = 0;       // amount the current thank-you is about
+
+    const state = () => root.dataset.giveState || 'choose';
+    const ownGift = () => { const g = readGift(); return giftCounts(g, f.asof) ? g!.amount : 0; };
+    const total = () => f.raised + ownGift();
+    const paint = (from?: number) => paintThermo(thermo, f, { gift: ownGift(), preview: state() === 'choose' ? amount : 0, from });
+
+    // ---- amount chips (both the chooser and the "what did you give?" ask in the thank-you)
+    const STD = [25, 75, 200, unit];
+    function buildChips() {
+      const left = calc(total(), unit).left;
+      const list = STD.map((a) => ({ a, close: false }));
+      if (left > 0 && left < unit && STD.indexOf(left) < 0) list.push({ a: left, close: true });
+      root.querySelectorAll('[data-give-chips]').forEach((box) => {
+        const chips = list.map(({ a, close }) =>
+          `<button type="button" class="give-chip${close ? ' give-chip--close' : ''}" data-amount="${a}" aria-pressed="false">` +
+          `<span class="give-chip__a">${euro(a, en)}</span>` +
+          (close ? `<span class="give-chip__l">${T.chipClose}</span>` : a === unit ? `<span class="give-chip__l">${T.chipYear}</span>` : '') + '</button>').join('');
+        box.innerHTML = chips +
+          `<button type="button" class="give-chip give-chip--other" data-other aria-pressed="false"><span class="give-chip__a">${T.other}</span></button>` +
+          `<label class="give-custom" hidden><span>${T.customLabel}</span><input type="number" inputmode="numeric" min="1" max="100000" step="1" data-give-custom /></label>`;
+      });
+      markChips();
+    }
+    function markChips() {
+      root.querySelectorAll('[data-give-chips]').forEach((box) => {
+        box.querySelectorAll('[data-amount]').forEach((b) => b.setAttribute('aria-pressed', String(!custom && Number((b as HTMLElement).dataset.amount) === amount && amount > 0)));
+        box.querySelector('[data-other]')?.setAttribute('aria-pressed', String(custom));
+        const lab = box.querySelector('.give-custom') as HTMLElement | null; if (lab) lab.hidden = !custom;
+      });
+    }
+    const parseAmt = (v: string) => { const n = Math.round(parseFloat(String(v).replace(',', '.'))); return isFinite(n) && n >= 1 && n <= 100000 ? n : 0; };
+
+    // ---- everything that follows the chosen amount
+    let qrJob = 0;
+    function refresh() {
+      const eff = $('[data-give-effect]');
+      if (eff) {
+        if (!amount) eff.textContent = '';
+        else {
+          const left = calc(total(), unit).left;
+          const rest = amount >= left
+            ? (en ? 'That completes the next school year.' : 'Damit ist das nächste Schuljahr vollständig finanziert.')
+            : (en ? `That leaves ${euro(left - amount, true)} until the next full school year.` : `Damit fehlen noch ${euro(left - amount, false)} bis zum nächsten vollen Schuljahr.`);
+          eff.textContent = effect(amount, unit, en) + ' ' + rest;
+        }
+      }
+      const ca = $('[data-give-confirm-amount]'); if (ca) ca.textContent = amount ? T.chosen.replace('{a}', euro(amount, en)) : '';
+      // PayPal carries the amount; betterplace has its own amount step
+      root.querySelectorAll('a[data-give-pay="paypal"]').forEach((a) => {
+        const el = a as HTMLAnchorElement; if (!el.dataset.href0) el.dataset.href0 = el.href;
+        el.href = el.dataset.href0 + (amount ? (el.dataset.href0.indexOf('?') > -1 ? '&' : '?') + 'amount=' + amount : '');
+      });
+      // transfer QR code with the amount filled in (EPC / GiroCode); without an amount the page's own code stays
+      const img = root.querySelector('img[data-give-qr]') as HTMLImageElement | null, note = $('[data-give-qr-note]');
+      if (img) {
+        if (!img.dataset.src0) img.dataset.src0 = img.getAttribute('src') || '';
+        const job = ++qrJob;
+        if (!amount) { img.src = img.dataset.src0; if (note) note.hidden = true; }
+        else {
+          const epc = ['BCD', '002', '1', 'SCT', BANK.bic, BANK.name, BANK.iban, 'EUR' + amount.toFixed(2), '', '', BANK.purpose].join('\n');
+          import('qrcode').then((m: any) => (m.default || m).toDataURL(epc, { margin: 2, width: 360, errorCorrectionLevel: 'M', color: { dark: '#1C1B19', light: '#FBF9F4' } }))
+            .then((url: string) => { if (job !== qrJob) return; img.src = url; if (note) { note.textContent = T.qrWith.replace('{a}', euro(amount, en)); note.hidden = false; } })
+            .catch(() => { /* the plain code stays */ });
+        }
+      }
+      if (state() === 'choose') paint();
+    }
+    function setAmount(a: number, isCustom: boolean) {
+      amount = a; custom = isCustom; markChips(); refresh();
+      try { sessionStorage.setItem('ff-give', JSON.stringify({ amount, way, t: Date.now() })); } catch { /* fine without */ }
+    }
+
+    root.addEventListener('click', (ev) => {
+      const el = ev.target as HTMLElement;
+      const chip = el.closest('[data-amount]') as HTMLElement | null;
+      if (chip) {
+        const a = Number(chip.dataset.amount);
+        if (state() === 'thanks') { commit(a); return; }
+        setAmount(!custom && amount === a ? 0 : a, false);
+        return;
+      }
+      const other = el.closest('[data-other]') as HTMLElement | null;
+      if (other) {
+        const box = other.closest('[data-give-chips]')!;
+        const inp = box.querySelector('[data-give-custom]') as HTMLInputElement;
+        if (custom) { setAmount(0, false); inp.value = ''; return; }
+        if (state() === 'thanks') { custom = true; markChips(); } else setAmount(parseAmt(inp.value), true);
+        inp.focus();
+        return;
+      }
+      const copy = el.closest('[data-copy]') as HTMLElement | null;
+      if (copy && navigator.clipboard) {
+        navigator.clipboard.writeText(copy.dataset.copy || '').then(() => {
+          const was = copy.textContent; copy.textContent = T.copied; setTimeout(() => { copy.textContent = was; }, 1800);
+        }).catch(() => { /* nothing copied */ });
+      }
+    });
+    root.addEventListener('input', (ev) => {
+      const el = ev.target as HTMLInputElement;
+      if (el.matches('[data-give-custom]') && state() === 'choose') setAmount(parseAmt(el.value), true);
+    });
+    root.addEventListener('change', (ev) => {
+      const el = ev.target as HTMLInputElement;
+      if (el.matches('[data-give-custom]') && state() === 'thanks') { const a = parseAmt(el.value); if (a) commit(a); }
+    });
+
+    // ---- a way to give was opened: the question underneath becomes the next thing to see
+    let awaitReturn = false;
+    root.querySelectorAll('a[data-give-pay]').forEach((a) => a.addEventListener('click', () => {
+      way = (a as HTMLElement).dataset.givePay || '';
+      try { sessionStorage.setItem('ff-give', JSON.stringify({ amount, way, t: Date.now() })); } catch { /* fine without */ }
+      confirm.classList.add('is-waiting'); awaitReturn = true;
+    }));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || !awaitReturn || state() !== 'choose') return;
+      awaitReturn = false; confirm.scrollIntoView({ block: 'center' });
+    });
+
+    // ---- thank-you
+    const headH = () => (document.querySelector('.site-header') as HTMLElement | null)?.offsetHeight || 0;
+    const toTop = (el: HTMLElement) => window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - headH() - 12), behavior: 'instant' as ScrollBehavior });
+    function thanksText() {
+      const title = $('[data-give-th-title]'), eff = $('[data-give-th-effect]'), dn = $('[data-give-th-done]'), ask = $('[data-give-th-ask]');
+      if (title) title.textContent = given ? T.thanksWith.replace('{a}', euro(given, en)) : (en ? 'Thank you for your donation.' : 'Vielen Dank für Ihre Spende.');
+      if (eff) { eff.hidden = !given; if (given) eff.textContent = effect(given, unit, en); }
+      if (ask) ask.hidden = !!given;
+      return dn;
+    }
+    // the gift is now said to be given: note it (this browser only) and let the bar move
+    function commit(a: number) {
+      const from = total(), was = calc(from, unit);
+      addGift(a, f.asof); given += a; custom = false;
+      const dn = thanksText();
+      const years = Math.floor((was.into + a) / unit + 1e-9);
+      if (dn) {
+        dn.hidden = years < 1;
+        dn.textContent = years < 1 ? '' : years === 1
+          ? (en ? 'You have completed the next school year.' : 'Sie haben das nächste Schuljahr vollendet.')
+          : (en ? `You have completed ${W_EN[years] || years} school years.` : `Sie haben ${W_DE[years] || years} Schuljahre vollendet.`);
+      }
+      const amt = $('[data-give-amt]') as HTMLInputElement | null; if (amt && !amt.value) amt.value = String(given);
+      setTimeout(() => paint(from), 450);
+    }
+    function toThanks() {
+      const a = amount;
+      given = 0; amount = 0; custom = false; awaitReturn = false;
+      try { sessionStorage.removeItem('ff-give'); } catch { /* nothing stored */ }
+      root.dataset.giveState = 'thanks';
+      slot.appendChild(thermo); thanks.hidden = false; confirm.classList.remove('is-waiting');
+      paint(); buildChips(); syncExtra();
+      const dn = thanksText(); if (dn) dn.hidden = true;
+      if (a) commit(a);
+      toTop(thanks); thanks.focus({ preventScroll: true });
+    }
+    function toChoose() {
+      root.dataset.giveState = 'choose';
+      home.appendChild(thermo); thanks.hidden = true; done.checked = false;
+      amount = 0; custom = false; given = 0;
+      buildChips(); refresh(); toTop(root);
+    }
+    done.addEventListener('change', () => { if (done.checked) setTimeout(toThanks, 300); });
+    $('[data-give-back]')?.addEventListener('click', toChoose);
+    $('[data-give-undo]')?.addEventListener('click', () => { clearGift(); toChoose(); });
+
+    // ---- Spendenbescheinigung / newsletter (optional, after the thank-you)
+    const form = $('[data-give-extra]') as HTMLFormElement;
+    const wantR = $('[data-give-want-receipt]') as HTMLInputElement, wantN = $('[data-give-want-news]') as HTMLInputElement;
+    const status = $('[data-give-status]')!;
+    function syncExtra() {
+      const bp = way === 'betterplace';
+      const row = $('[data-give-receipt-row]'); if (row) row.hidden = bp;
+      const hint = $('[data-give-bp-hint]'); if (hint) hint.hidden = !bp;
+      if (bp) wantR.checked = false;
+      const r = wantR.checked, n = wantN.checked;
+      const fields = $('[data-give-fields]'); if (fields) fields.hidden = !(r || n);
+      root.querySelectorAll('[data-give-r]').forEach((el) => ((el as HTMLElement).hidden = !r));
+      root.querySelectorAll('[data-give-n]').forEach((el) => ((el as HTMLElement).hidden = !n));
+      const sel = $('[data-give-way]') as HTMLSelectElement | null; if (sel && way === 'paypal') sel.value = 'paypal';
+    }
+    wantR.addEventListener('change', syncExtra); wantN.addEventListener('change', syncExtra);
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const r = wantR.checked, n = wantN.checked;
+      const email = ($('[data-give-email]') as HTMLInputElement).value.trim();
+      const name = ($('[data-give-name]') as HTMLInputElement).value.trim();
+      if (!r && !n) { status.textContent = T.needOne; return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { status.textContent = T.badMail; ($('[data-give-email]') as HTMLInputElement).focus(); return; }
+      if (r && !name) { status.textContent = T.needName; ($('[data-give-name]') as HTMLInputElement).focus(); return; }
+      const send = $('[data-give-send]') as HTMLButtonElement;
+      send.disabled = true; status.textContent = T.sending;
+      try {
+        const res = await fetch('/.netlify/functions/spende-dank', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email, lang: en ? 'en' : 'de', receipt: r, news: n, name: r ? name : '',
+            address: r ? ($('[data-give-addr]') as HTMLTextAreaElement).value.trim() : '',
+            amount: parseAmt(($('[data-give-amt]') as HTMLInputElement).value) || given || 0,
+            way: r ? ($('[data-give-way]') as HTMLSelectElement).value : way,
+            website: ($('[data-give-hp]') as HTMLInputElement).value,
+          }) });
+        const j: any = await res.json().catch(() => ({}));
+        if (res.ok && j.ok) {
+          status.textContent = T.sent + (n ? T.sentNews : '');
+          const fields = $('[data-give-fields]'); if (fields) fields.hidden = true;
+          wantR.disabled = true; wantN.disabled = true;
+          return;
+        }
+        status.textContent = res.status === 429 ? T.rate : res.status === 400 && j.error === 'email' ? T.badMail : T.fail;
+      } catch { status.textContent = T.fail; }
+      send.disabled = false;
+    });
+
+    // ---- start
+    // take over an amount: a chip if one carries it, else the "other amount" field
+    function adopt(a: number) {
+      const isCustom = a > 0 && !root.querySelector(`[data-amount="${a}"]`);
+      if (isCustom) root.querySelectorAll('[data-give-custom]').forEach((i) => ((i as HTMLInputElement).value = String(a)));
+      setAmount(a, isCustom);
+    }
+    buildChips(); refresh(); syncExtra();
+    // someone who comes back from PayPal (same tab, or PayPal's return link …?spende=danke) finds their amount and the question
+    try {
+      const p = JSON.parse(sessionStorage.getItem('ff-give') || 'null');
+      if (p && Date.now() - Number(p.t) < 2 * 60 * 60 * 1000) {
+        way = p.way || '';
+        if (Number(p.amount) > 0) adopt(Number(p.amount));
+        if (way) confirm.classList.add('is-waiting');
+      }
+    } catch { /* nothing stored */ }
+    if (/[?&]spende=danke\b/.test(location.search)) { confirm.classList.add('is-waiting'); setTimeout(() => confirm.scrollIntoView({ block: 'center' }), 300); }
+    loadFunding(thermo.dataset.sheet || '', thermo.dataset.year || '').then((live) => {
+      if (!live) return;
+      f = live; const keep = amount;
+      buildChips(); // the "completes the next school year" chip follows the live figure
+      if (state() === 'choose') adopt(keep); else paint();
+    });
+  });
+</script>
