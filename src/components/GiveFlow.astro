@@ -4,8 +4,8 @@
  *
  *   1. counter + optional amount   (chips; the chosen amount shows as a pale segment on the bar)
  *   2. the ways to give            (the page's own cards, passed as the default slot — they work
- *                                   without an amount exactly as before; with one, PayPal and the
- *                                   transfer QR code carry it)
+ *                                   without an amount exactly as before; with one, the transfer
+ *                                   QR code carries it — PayPal and betterplace ask on their own pages)
  *   3. "Ist Ihre Spende abgeschlossen?"  — one tick
  *   4. thank-you                   (only now the bar moves, for this donor only — see scripts/counter.ts)
  *      + optional Spendenbescheinigung / newsletter (Netlify Function `spende-dank`)
@@ -281,11 +281,8 @@ const js = isEn
         }
       }
       const ca = $('[data-give-confirm-amount]'); if (ca) ca.textContent = amount ? T.chosen.replace('{a}', euro(amount, en)) : '';
-      // PayPal carries the amount; betterplace has its own amount step
-      root.querySelectorAll('a[data-give-pay="paypal"]').forEach((a) => {
-        const el = a as HTMLAnchorElement; if (!el.dataset.href0) el.dataset.href0 = el.href;
-        el.href = el.dataset.href0 + (amount ? (el.dataset.href0.indexOf('?') > -1 ? '&' : '?') + 'amount=' + amount : '');
-      });
+      // PayPal and betterplace ask for the amount on their own pages: the PayPal button used here (a "hosted button")
+      // ignores an amount in the link — tested 2026-12, so none is passed.
       // transfer QR code with the amount filled in (EPC / GiroCode); without an amount the page's own code stays
       const img = root.querySelector('img[data-give-qr]') as HTMLImageElement | null, note = $('[data-give-qr-note]');
       if (img) {
